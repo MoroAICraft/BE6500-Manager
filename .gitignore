@@ -1,0 +1,40 @@
+# Local Windows build outputs / managed Python environments
+release/
+_uv_*/
+_uv-*.zip
+_uv_build_env_old_*/
+_build_work/
+_build_spec/
+_clean_release_*/
+_previous_release_*/
+_test_profile_*/
+*.spec
+# Python caches and local state
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.env
+.env.*
+# Device-specific data and secrets
+BE6500_RN02_RUEN_PROJECT.zip
+9L.zip
+9AA.zip
+9AB.zip
+9AD.zip
+9AE.zip
+*.pem
+*.p12
+*.pfx
+*.key
+id_rsa
+id_ed25519
+.ssh/
+*.log
+*.dump
+*.pcap
+*.sqlite
+*.db
+**/credentials.json
+**/secrets.json

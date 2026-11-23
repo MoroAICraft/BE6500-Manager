@@ -1,0 +1,8 @@
+GITHUB STAGING — version 0.1.39.80 RC.
+The repository is not yet public or published.
+Before changing repo visibility to Public:
+1. Verify complete absence of device-specific data in all staged contents.
+2. Verify rights to distribute Xiaomi-origin translated/adapted UI assets.
+3. Verify the Windows EXE build on Windows and test its portable ZIP.
+4. Clearly label the hardware-untested factory install/uninstall code RC.
+5. Obtain the owner's specific approval for the GitHub upload and for public visibility.

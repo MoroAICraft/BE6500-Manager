@@ -1,0 +1,2 @@
+# Bundled into the Windows EXE; end users do not need Python or pip.
+paramiko>=3.4,<5
