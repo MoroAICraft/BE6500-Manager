@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 from .core import SafetyError
 from .ssh_persistence import inspect_ssh_boot
+from .ssh_key_generation_v83 import generated_install_command
 
 DIR = '/data/be6500_ssh'
 SCRIPT_PATH = DIR + '/start_ssh.sh'
@@ -144,13 +145,29 @@ if uci -q get firewall.be6500_ssh >/dev/null 2>&1; then exit 1; fi
 printf 'REMOVED|1\n'
 '''
 
-def _exec_fixed(session, command: str, marker: str) -> None:
+def _exec_fixed(session, command: str, marker: str, *, timeout=35, operation="") -> None:
     try:
-        rc, out, err = session.run(command, timeout=35, limit=1024)
+        rc, out, err = session.run(command, timeout=timeout, limit=1024)
     except Exception:
         raise SafetyError('Состояние операции неизвестно (обрыв SSH или тайм-аут). '
                           'Не повторяйте автоматически; проверьте UCI и /data.') from None
     if rc != 0 or out.strip() != marker or err.strip():
+        if operation == 'generated_key_install' and not out.strip() and not err.strip():
+            early = {
+                13: 'Необходимая системная команда, включая dropbearkey, не найдена.',
+                20: 'Штатный RSA-ключ изменился с момента проверки.',
+                21: 'Каталог постоянного SSH занят.',
+                22: 'Обнаружен временный каталог незавершённой установки.',
+                23: 'Секция постоянного SSH уже существует.',
+                24: 'В firewall обнаружены несохранённые изменения.',
+                25: 'Не подтверждено безопасное постоянное хранилище /data.',
+                26: 'Недостаточно подтверждённого места в /data (минимум 128 КиБ).',
+                28: 'Создание нового RSA-ключа через dropbearkey не удалось.',
+                29: 'Новый RSA-ключ не прошёл проверку.',
+            }
+            if rc in early:
+                raise SafetyError('Постоянный SSH: ' + early[rc] +
+                                  ' После отказа проверьте состояние перед повторной попыткой.')
         raise SafetyError('Операция не подтверждена; состояние может быть частичным. '
                           'Не повторяйте автоматически; проверьте UCI и /data.')
 
@@ -161,18 +178,53 @@ def _root(session) -> None:
         raise SafetyError('Права root не подтверждены, операция запрещена.')
 
 
-def install_persistent_ssh(session) -> None:
-    """Must be called only after explicit owner confirmation and web identity recheck."""
+def install_persistent_ssh(session) -> str:
+    """Install dedicated boot include; return 'generated' or 'copied'.
+
+    Does not alter stock /etc key, NVRAM, root password or running Dropbear.
+    Called only after explicit confirmation and web recheck in the GUI.
+    """
     boot = inspect_ssh_boot(session)
-    expected = ('enabled','executable','present','release','release_return',
-                'ubi1_rw','linked','free','regular')
-    observed = (boot.ssh_en,boot.init_script,boot.rc_link,boot.channel,
-                boot.release_guard,boot.data_mount,boot.firewall_service,
-                boot.target_slot,boot.current_host_key)
-    if observed != expected:
-        raise SafetyError('Условия установки изменились. Ничего не записано.')
-    _exec_fixed(session, INSTALL_COMMAND, 'INSTALLED|1')
+    # Our dedicated firewall include starts Dropbear directly and does not use
+    # the stock nvram ssh_en switch. Temporary activation legitimately leaves
+    # ssh_en=0. Permit either *confirmed* 0 or 1, but not missing/unknown values.
+    # All other exact platform/ownership guards still apply. Never write NVRAM.
+    expected = {
+        'init_script': 'executable',
+        'rc_link': 'present',
+        'channel': 'release',
+        'release_guard': 'release_return',
+        'data_mount': 'ubi1_rw',
+        'firewall_service': 'linked',
+        'target_slot': 'free',
+    }
+    if boot.ssh_en not in ('enabled', 'disabled'):
+        raise SafetyError('Постоянный SSH: состояние ssh_en не подтверждено '
+                          '(ожидалось 0 или 1). Ничего не записано.')
+    for field, required in expected.items():
+        observed = getattr(boot, field)
+        if observed != required:
+            # All fields are validated fixed-category enums from the SSH probe,
+            # not raw router file contents, passwords or key material.
+            raise SafetyError('Постоянный SSH: проверка ' + field + ' не пройдена '
+                              '(получено ' + observed + ', требуется ' + required + '). '
+                              'Ничего не записано.')
+    key_state = boot.current_host_key
+    if key_state == 'regular':
+        # Keep the original tested install path unchanged for a stock key.
+        _exec_fixed(session, INSTALL_COMMAND, 'INSTALLED|1')
+        outcome = 'copied'
+    elif key_state in ('missing', 'empty'):
+        # Source key state is checked again by the generated shell script.
+        command = generated_install_command(key_state, BOOT_SCRIPT, SCRIPT_SHA)
+        _exec_fixed(session, command, 'INSTALLED|1',
+                    timeout=120, operation='generated_key_install')
+        outcome = 'generated'
+    else:
+        raise SafetyError('Постоянный SSH: недопустимый тип штатного RSA-ключа: '
+                          + key_state + '. Ничего не записано.')
     _exec_fixed(session, VERIFY_COMMAND, 'VERIFIED|1')
+    return outcome
 
 
 def uninstall_persistent_ssh(session) -> None:

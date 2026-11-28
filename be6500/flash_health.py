@@ -30,7 +30,9 @@ FLASH_HEALTH_COMMAND = r"""for n in 19 20 22 23; do
   printf 'M|%s|%s|%s\n' "$n" "$k" "$v"
  done
 done
-for n in 0 1; do
+# Exact numeric UBI device IDs and volumes below are filled from a fresh
+# read-only topology snapshot (no hard-coded ubi0/ubi1 assumption).
+for n in __UBI_IDS__; do
  for k in mtd_num bad_peb_count good_peb_count max_ec mean_ec min_io_size leb_size total_eraseblocks avail_eraseblocks reserved_for_bad ro_mode; do
   f="/sys/class/ubi/ubi$n/$k"
   [ -r "$f" ] || continue
@@ -38,7 +40,7 @@ for n in 0 1; do
   printf 'U|%s|%s|%s\n' "$n" "$k" "$v"
  done
 done
-for q in 0_0 0_1 1_1; do
+for q in __VOLUME_IDS__; do
  u=${q%_*}; n=${q#*_}
  for k in name type reserved_ebs used_ebs used_bytes usable_eb_size data_bytes corrupted upd_marker; do
   f="/sys/class/ubi/ubi${u}_${n}/$k"
@@ -48,9 +50,34 @@ for q in 0_0 0_1 1_1; do
  done
 done"""
 
+
+def flash_health_command(topology: Topology) -> str:
+    """Include only numeric UBI IDs discovered in the same read-only scan.
+
+    Different RN02 routers can attach the two UBI parents in a different
+    order. The physical partition IDs and names remain tightly checked.
+    """
+    known = [(u, parent) for u, parent in topology.ubi_devices if parent in (19, 23)]
+    if (len(known) > 2 or len({parent for _, parent in known}) != len(known) or
+            len({u for u, _ in known}) != len(known) or
+            any(not 0 <= u <= 31 for u, _ in known)):
+        raise SafetyError('Привязки UBI неоднозначны. Для безопасности вывод ограничен; '
+                          'это не доказательство повреждения NAND.')
+    # One or both well-known UBI parents may be absent or attached under
+    # unexpected names. Read verified MTD metadata nevertheless, explicitly
+    # mark the result incomplete rather than fabricating a health verdict.
+    ids = {u for u, _ in known}
+    vols = [(u, n) for u, n, _ in topology.ubi_volumes if u in ids]
+    if len(vols) > 32 or any(not (0 <= u <= 31 and 0 <= n <= 63) for u, n in vols):
+        raise SafetyError('Список томов UBI слишком велик или неоднозначен; диагностика остановлена.')
+    cmd = (FLASH_HEALTH_COMMAND
+           .replace('__UBI_IDS__', ' '.join(str(u) for u in sorted(ids)))
+           .replace('__VOLUME_IDS__', ' '.join(f'{u}_{n}' for u, n in sorted(vols))))
+    if len(cmd.encode('ascii')) > 4500:
+        raise SafetyError('Сценарий диагностики превысил безопасный размер.')
+    return cmd
+
 _MTD_TARGETS = (19, 20, 22, 23)
-_UBI_TARGETS = (0, 1)
-_VOLUME_TARGETS = ((0, 0), (0, 1), (1, 1))
 _SAFE_WORD = re.compile(r'[A-Za-z0-9_.:-]{1,64}\Z')
 _NONNEGATIVE = re.compile(r'(0|[1-9][0-9]{0,19})\Z')
 
@@ -83,8 +110,12 @@ class FlashHealthReport:
                 any(v > 0 for v in ubi.values()) or
                 any(v > 0 for v in vol.values())):
             return ('warning', 'Обнаружены признаки ошибок — требуется проверка')
-        if not mtd or not (ubi or any(k == 'corrupted' for _, _, k in vol)):
-            return ('unknown', 'Недостаточно данных для заключения')
+        observed_parents = {parent for u, parent in self.topology.ubi_devices if
+                            u in {idx for idx, key, _ in self.ubi if key == 'mtd_num'}}
+        if (not mtd or not (ubi or any(k == 'corrupted' for _, _, k in vol)) or
+                observed_parents != {19, 23} or
+                any(parent not in (19, 23) for _, parent in self.topology.ubi_devices)):
+            return ('unknown', 'Диагностика неполная: требуется уточнение UBI или счётчиков')
         return ('ok', 'По доступным показателям проблем не обнаружено')
 
     def lines(self) -> list[str]:
@@ -105,17 +136,21 @@ class FlashHealthReport:
                           f'({part.size if part else "?"} байт, тип={self.topology.type_for(idx) or "н/д"})')
             for key in MTD_FIELDS:
                 result.append(f'    {key}: {data.get((idx, key), "н/д")}')
-        result += ['', 'Контейнеры UBI (системные счётчики и геометрия):']
+        result += ['', 'Контейнеры UBI (фактическая нумерация ядра):']
+        expected_parents = {19, 23}
+        active_parents = {parent for _, parent in self.topology.ubi_devices}
+        if active_parents != expected_parents:
+            result.append(' ВНИМАНИЕ: обнаружена неполная либо нестандартная привязка UBI; '
+                          'интерпретация состояния ограничена.')
         udata = {(idx, k): v for idx, k, v in self.ubi}
-        for ubi_num in _UBI_TARGETS:
-            parent = dict(self.topology.ubi_devices).get(ubi_num)
+        for ubi_num, parent in self.topology.ubi_devices:
             result.append(f' ubi{ubi_num} → mtd{parent if parent is not None else "?"}')
             for key in UBI_FIELDS:
                 result.append(f'    {key}: {udata.get((ubi_num, key), "н/д")}')
         result += ['', 'Тома UBI (только метаданные):']
         vdata = {(u, n, k): v for u, n, k, v in self.volumes}
         volume_names = {(u, n): name for u, n, name in self.topology.ubi_volumes}
-        for u, n in _VOLUME_TARGETS:
+        for u, n, _ in self.topology.ubi_volumes:
             result.append(f' ubi{u}_{n}: {volume_names.get((u, n), "н/д")}')
             for key in VOL_FIELDS:
                 result.append(f'    {key}: {vdata.get((u, n, key), "н/д")}')
@@ -144,6 +179,8 @@ def parse_flash_health(raw: str, topology: Topology) -> FlashHealthReport:
         raise SafetyError('Неполные или чрезмерные данные sysfs: отчёт не построен.')
     mtd: dict[tuple[int, str], str] = {}
     ubi: dict[tuple[int, str], str] = {}
+    ubi_targets = {u for u, parent in topology.ubi_devices if parent in (19, 23)}
+    volume_targets = {(u, n) for u, n, _ in topology.ubi_volumes if u in ubi_targets}
     volumes: dict[tuple[int, int, str], str] = {}
     for line in raw.splitlines():
         fields = line.split('|')
@@ -157,7 +194,7 @@ def parse_flash_health(raw: str, topology: Topology) -> FlashHealthReport:
             mtd[token] = value
         elif len(fields) == 4 and fields[0] == 'U':
             _, idx, key, value = fields
-            if not idx.isdecimal() or int(idx) not in _UBI_TARGETS or key not in UBI_FIELDS:
+            if not idx.isdecimal() or int(idx) not in ubi_targets or key not in UBI_FIELDS:
                 raise SafetyError('Неожиданный контейнер или параметр UBI в отчёте.')
             token = (int(idx), key)
             if token in ubi or not _valid_value(key, value):
@@ -165,7 +202,7 @@ def parse_flash_health(raw: str, topology: Topology) -> FlashHealthReport:
             ubi[token] = value
         elif len(fields) == 5 and fields[0] == 'V':
             _, u, n, key, value = fields
-            if not u.isdecimal() or not n.isdecimal() or (int(u), int(n)) not in _VOLUME_TARGETS or key not in VOL_FIELDS:
+            if not u.isdecimal() or not n.isdecimal() or (int(u), int(n)) not in volume_targets or key not in VOL_FIELDS:
                 raise SafetyError('Неожиданный том UBI или параметр в sysfs.')
             token = (int(u), int(n), key)
             if token in volumes or not _valid_value(key, value):
@@ -212,11 +249,12 @@ def inspect_flash_health(session, expected_topology: Topology) -> FlashHealthRep
         part = fresh.plan.partitions[idx]
         if part.name != expected_name or fresh.type_for(idx) != 'nand':
             raise SafetyError(f'mtd{idx} не подтверждён как ожидаемый физический NAND.')
-    if fresh.ubi_devices != ((0, 19), (1, 23)):
-        raise SafetyError('Привязка UBI не совпадает с подтверждённой RN02.')
+    # UBI numbers are dynamic kernel identifiers. Require the *physical*
+    # backing partitions once each, but not specific ubi0/ubi1 ordering.
+    command = flash_health_command(fresh)
     if any(fresh.type_for(idx) != 'ubi' for idx in (24, 25, 26)):
         raise SafetyError('Виртуальные MTD томов UBI не подтверждены.')
-    rc, raw, _ = session.run(FLASH_HEALTH_COMMAND, timeout=45, limit=32*1024)
+    rc, raw, _ = session.run(command, timeout=45, limit=32*1024)
     if rc != 0:
         raise SafetyError('Не удалось прочитать диагностические параметры sysfs.')
     return parse_flash_health(raw, fresh)

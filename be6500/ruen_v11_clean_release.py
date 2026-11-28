@@ -109,7 +109,7 @@ def _cron_remove_command():
         '[ -f '+root+'/disabled ] && [ ! -L '+root+'/disabled ] || exit 17',
         '[ -f '+cron+' ] && [ ! -L '+cron+' ] || exit 18',
         'm=$(stat -c %a:%u:%g:%h '+cron+') || exit 19',
-        'case "$m" in 600:0:0:1|640:0:0:1|644:0:0:1) ;; *) exit 20;; esac',
+        f18._cron_mode_guard('m',20),
         '[ ! -e '+tmp+' ] && [ ! -L '+tmp+' ] || exit 21',
         '[ "$(grep -F -x -c "'+line+'" '+cron+' 2>/dev/null)" = 1 ] || exit 22',
         'before=$(sha256sum '+cron+' | cut -d " " -f1) || exit 23',

@@ -40,6 +40,12 @@ def _run(session, command:str, expected:str|None, step:str, timeout=45, limit=50
     except Exception:
         raise SafetyError('F18: неопределённый результат SSH на этапе '+step+'. НЕ повторяйте действие; сначала проверьте состояние.') from None
     if code!=0 or err.strip() or (expected is not None and out!=expected):
+        if step == 'cron_preflight' and code == 15:
+            raise SafetyError('RU/EN: файл расписания root cron имеет неподтверждённые '
+                              'права, владельца или число ссылок. Установка остановлена '
+                              'ДО записи. Для диагностики достаточно метаданных '
+                              'stat -c %a:%u:%g:%h /etc/crontabs/root; содержимое cron '
+                              'и пароли передавать не нужно.')
         raise SafetyError('F18: отказ на этапе '+step+' (код '+str(code if isinstance(code,int) else '?')+'). '
                           'Не повторяйте действие до проверки состояния.')
     return out
@@ -181,6 +187,20 @@ def startup_script(plan, original, screens, files:dict[str,bytes])->bytes:
     return content.encode('utf-8')
 
 
+def _cron_mode_guard(var: str, failure_code: int) -> str:
+    """Require a regular root-owned cron file with one link and safe permissions.
+
+    BusyBox `stat -c %a` emits three octal digits for ordinary modes.
+    The owner must be able to read it. Group/other must not be able to WRITE.
+    Allow safe factory variation (e.g. 400/600/640/644/700/744/755),
+    not arbitrary modes, links, symlinks, owners or setuid/sticky bits.
+    Keep identical policy in install preflight, activation and uninstall.
+    """
+    if var not in ('m',) or failure_code not in (15, 19, 20):
+        raise ValueError('invalid cron metadata guard request')
+    return 'case "$' + var + '" in [4567][0145][0145]:0:0:1) ;; *) exit '+str(failure_code)+';; esac'
+
+
 def _cron_probe() -> str:
     # No root cron lines or hashes sent back to the PC.
     return '\n'.join([
@@ -188,7 +208,7 @@ def _cron_probe() -> str:
         '[ -f '+CRON+' ] && [ ! -L '+CRON+' ] || exit 12',
         '[ -d /etc/crontabs ] && [ ! -L /etc/crontabs ] || exit 13',
         'm=$(stat -c %a:%u:%g:%h '+CRON+' 2>/dev/null) || exit 14',
-        'case "$m" in 600:0:0:1|640:0:0:1|644:0:0:1) ;; *) exit 15;; esac',
+        _cron_mode_guard('m',15),
         '[ "$(stat -c %s '+CRON+' 2>/dev/null)" -lt 500000 ] || exit 16',
         '[ ! -e '+ROOT+' ] && [ ! -L '+ROOT+' ] || exit 17',
         '[ ! -e '+STAGE+' ] && [ ! -L '+STAGE+' ] || exit 18',
@@ -247,8 +267,9 @@ def _cron_activate() -> str:
         '[ ! -e '+ROOT+'/cron_before ] && [ ! -L '+ROOT+'/cron_before ] || exit 15',
         '[ -f '+CRON+' ] && [ ! -L '+CRON+' ] || exit 16',
         '[ ! -e '+TMP_CRON+' ] && [ ! -L '+TMP_CRON+' ] || exit 17',
+        '[ -d /etc/crontabs ] && [ ! -L /etc/crontabs ] || exit 18',
         'm=$(stat -c %a:%u:%g:%h '+CRON+') || exit 18',
-        'case "$m" in 600:0:0:1|640:0:0:1|644:0:0:1) ;; *) exit 19;; esac',
+        _cron_mode_guard('m',19),
         'if grep -F -q "'+ROOT+'" '+CRON+'; then exit 20; fi',
         'pre=$(sha256sum '+CRON+' | cut -d " " -f1) || exit 21',
         'cp -p '+CRON+' '+ROOT+'/cron_before || exit 22',

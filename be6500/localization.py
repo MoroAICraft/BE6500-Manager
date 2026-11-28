@@ -51,6 +51,12 @@ def save_language(language):
 # Human-reviewed vocabulary for public-facing actions and all safety-critical
 # messages. Keep the original text as the key to avoid changing backend logic.
 EN = {
+    # 0.1.39.83 private RSA host-key recovery warnings.
+    'Новый SSH-ключ': 'New SSH host key',
+    'Штатный RSA-ключ отсутствует или пуст. Manager СОЗДАСТ НОВЫЙ ключ через dropbearkey только в собственной закрытой папке /data.\nПосле перезагрузки отпечаток SSH-ключа изменится: его нужно проверить, прежде чем доверять новому ключу.\n\n': 'The stock RSA key is empty or missing. Manager WILL GENERATE A NEW RSA key via dropbearkey only in its protected /data folder.\nAfter a reboot the SSH fingerprint will change; verify it before trusting the new key.\n\n',
+    'Исправный штатный SSH-ключ будет скопирован в собственную закрытую папку.\n\n': 'The valid stock RSA key will be copied into a private Manager-owned folder.\n\n',
+    'Не изменяет штатный файл SSH-ключа, системный скрипт Dropbear, NVRAM и пароль root.\nНе перезагружает роутер и не останавливает работающий SSH.\n\nПри обрыве SSH установка может остаться неполной; повторять автоматически нельзя.\n\nПодтверждаете установку постоянного SSH?': 'Stock SSH key, Dropbear init script, NVRAM and root password are not modified.\nThe router is not rebooted, and running SSH is not interrupted.\n\nIf SSH fails, the installation may be partial. Never retry automatically.\n\nInstall persistent SSH?',
+    'НОВЫЙ SSH-КЛЮЧ СОЗДАН.\n\nПосле перезагрузки отпечаток SSH-ключа изменится. Не игнорируйте предупреждение о смене ключа: убедитесь, что подключаетесь именно к своему роутеру, и проверьте новый отпечаток.\nРаботу постоянного SSH после перезагрузки ещё нужно проверить.': 'NEW SSH KEY GENERATED.\n\nThe SSH fingerprint will change after reboot. Do not ignore the host-key warning: confirm the device and verify its new fingerprint before trusting it.\nPersistent SSH must still be tested after a normal reboot.',
     # 0.1.39.78 finalization review
     'Удалить остатки XMiR Patcher': 'Remove XMiR Patcher leftovers',
     'ЛОКАЛИЗАЦИЯ УЖЕ УДАЛЕНА': 'LOCALIZATION ALREADY REMOVED',

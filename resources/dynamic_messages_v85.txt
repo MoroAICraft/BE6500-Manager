@@ -1,0 +1,228 @@
+<%
+-- BE6500 v85: display-only translation for documented Dual WAN dialogs and v84 Mesh prompt.
+-- No configuration, event handlers, actions or stock scripts are changed.
+local be65_v85_lang = tostring(uci:get("luci", "main", "lang") or "zh_cn")
+if be65_v85_lang == "ru" or be65_v85_lang == "en" then
+%>
+<script type="text/javascript">
+(function () {
+    "use strict";
+    // Only displayed text nodes. No AJAX interception, HTML rewriting or event overrides.
+    var lang = '<%=be65_v85_lang%>';
+    var isRu = lang === 'ru';
+    // Exact LAN-aggregation hint. Unique stock text: safe even if Dual WAN is OFF.
+    // Only text nodes can be changed; no link/port selection code is touched.
+    var lanPortsCN = /请选择\s*需要聚合的两个\s*LAN\s*口[。.]?/g;
+    var lanPortsText = isRu
+        ? 'Выберите два LAN-порта для агрегации'
+        : 'Select two LAN ports for aggregation';
+    var dualConflictCN = /此功能与双WAN功能冲突[，,]\s*若想使用[，,]\s*请您?先关闭双WAN功能[。.]?/g;
+    var dualConflictText = isRu
+        ? 'Эта функция недоступна при включённом Dual WAN. Сначала отключите Dual WAN.'
+        : 'This feature is unavailable while Dual WAN is enabled. Disable Dual WAN first.';
+    var meshText = isRu
+        ? 'Чтобы добавить Mesh-узел, откройте настройки Wi-Fi и включите сеть 5 ГГц.'
+        : 'To add a Mesh node, open Wi-Fi settings and enable 5 GHz Wi-Fi.';
+    // Short label prevents wrapping inside the existing Mesh modal button.
+    var meshButton = isRu ? 'Настройки' : 'Settings';
+
+    // Exact display fragments: the original notification includes a LIVE link
+    // between these strings. Translate text nodes independently to preserve href.
+    var ipConflictLeadCN = '检测到与上级路由器存在IP冲突，请';
+    var ipConflictLinkCN = '修改局域网IP地址网段';
+    var ipConflictLeadText = isRu
+        ? 'Обнаружен конфликт IP-адресов с вышестоящим роутером. '
+        : 'An IP address conflict with the upstream router was detected. ';
+    var ipConflictLinkText = isRu
+        ? 'Измените диапазон IP-адресов локальной сети (LAN)'
+        : 'Change the LAN IP address range';
+
+    // These fixed messages appear in a WAN connection setup dialog, in
+    // response to a port-mode change. Never alter the form actions or links.
+    var wanSetupTitleCN = '前往上网设置配置';
+    var wanSetupTitle = isRu ? 'Настройка подключения к Интернету'
+        : 'Internet connection settings';
+    var wanSetupBodyCN = /为保证正常上网[，,]\s*请在\s*[“"「]?常用设置[”"」]?\s*[-－–—]\s*[“"「]?上网设置[”"」]?\s*[。.]?/g;
+    var wanSetupBodyText = isRu
+        ? 'Для корректной работы Интернета настройте подключение в разделе «Настройки → Интернет».'
+        : 'To ensure Internet access, configure the connection under Settings → Internet.';
+    var wanSetupCheckCN = '不再提示';
+    var wanSetupButtonCN = '前往上网配置设置';
+    var wanSetupCheck = isRu ? 'Больше не показывать' : "Don't show again";
+    var wanSetupButton = isRu ? 'Перейти к настройкам' : 'Go to settings';
+    var noWanRulesCN = '还没有策略加入';
+    var noWanRulesText = isRu ? 'Правила маршрутизации WAN ещё не добавлены'
+        : 'No WAN routing rules have been added yet';
+
+    // v87: four screenshot-confirmed display fragments, without touching
+    // firmware handlers or the behavior of WAN, IPv6 or VPN settings.
+    var wanNoNetworkCN = /未检测到网络[，,]\s*请用网线将猫连接到路由器的任一网口[。.]?/g;
+    var wanNoNetworkText = isRu
+        ? 'Сеть не обнаружена. Подключите модем сетевым кабелем к любому порту роутера.'
+        : 'No network detected. Connect the modem to any router port with an Ethernet cable.';
+    var wanLanAutoCN = /WAN\/LAN\s*自适应功能可以自动判断接入网口的设备是\s*WAN\s*设备还是\s*LAN\s*设备[，,]\s*并相应地配置端口的工作模式[。.]?/g;
+    // If WAN/LAN is a separate text node, the Chinese suffix is still replaced.
+    var wanLanAutoSuffixCN = /自适应功能可以自动判断接入网口的设备是\s*WAN\s*设备还是\s*LAN\s*设备[，,]\s*并相应地配置端口的工作模式[。.]?/g;
+    var wanLanAutoText = isRu
+        ? 'Автоопределение WAN/LAN распознаёт устройство WAN или LAN и настраивает режим порта.'
+        : 'WAN/LAN auto-detection identifies WAN or LAN devices and configures the port mode.';
+    var wanLanAutoSuffixText = isRu
+        ? 'автоматически распознаёт устройство WAN или LAN и настраивает режим порта.'
+        : 'automatically identifies WAN or LAN devices and configures the port mode.';
+    // The disabled status must be tied to IPv6, not a generic 'disabled' label.
+    var ipv6InactiveCN = /IPv6\s*[(（]\s*未开启\s*[)）]/g;
+    var ipv6InactiveText = isRu ? 'IPv6 (отключён)' : 'IPv6 (disabled)';
+    function inIPv6Status(node) {
+        var parent = node.parentNode, depth = 0;
+        while (parent && parent !== document.body && depth++ < 3) {
+            var value = parent.textContent || '';
+            if (value.length < 180 && /IPv6\s*[(（]?\s*未开启/.test(value)) return true;
+            parent = parent.parentNode;
+        }
+        return false;
+    }
+    var vpnServerCN = /服务器地址可以是域名或IP地址[，,]\s*具体由服务商提供[。.]?/g;
+    var vpnServerText = isRu
+        ? 'Адрес VPN-сервера может быть доменным именем или IP-адресом; его предоставляет поставщик VPN.'
+        : 'The VPN server address may be a domain name or an IP address, as provided by the VPN provider.';
+    var vpnGamingCN = /开启VPN功能后[，,]\s*游戏网口的优先转发特性将无法生效[。.]?/g;
+    var vpnGamingText = isRu
+        ? 'После включения VPN приоритетная передача трафика игрового порта будет недоступна.'
+        : 'When VPN is enabled, traffic prioritization for the gaming port will not work.';
+
+    // This page is present only in the port-settings panel. Generic dialog
+    // strings below are NEVER translated on unrelated router pages.
+    function isDualWanPage() {
+        return !!(document.querySelector && document.querySelector('.dual-wan-wrapper'));
+    }
+    function inMeshPrompt(node) {
+        var parent = node.parentNode, depth = 0;
+        while (parent && parent !== document.body && depth++ < 12) {
+            var value = parent.textContent || '';
+            if (value.indexOf('搜索并添加Mesh节点时') >= 0 ||
+                    value.indexOf('Чтобы добавить Mesh-узел') >= 0 ||
+                    value.indexOf('To add a Mesh node') >= 0) return true;
+            parent = parent.parentNode;
+        }
+        return false;
+    }
+    function inWanSetupPrompt(node) {
+        // The dialog header, text, checkbox and action are siblings inside the
+        // same modal. Only translate short generic labels INSIDE that modal.
+        var parent = node.parentNode, depth = 0;
+        while (parent && parent !== document.body && depth++ < 12) {
+            var value = parent.textContent || '';
+            if (value.indexOf(wanSetupTitleCN) >= 0 ||
+                    value.indexOf('Настройка подключения к Интернету') >= 0 ||
+                    value.indexOf('Internet connection settings') >= 0) return true;
+            parent = parent.parentNode;
+        }
+        return false;
+    }
+    function translateDualWanText(input) {
+        var out = input;
+        // The text after the already translated link is a duplicate fragment
+        // in the Chinese source template, so only the punctuation remains.
+        out = out.split('中进行WAN口配置').join('.');
+        // The original dialog uses independently rendered lines. Translate
+        // only those literal lines, never the form values or port settings.
+        var rules = [
+            ['修改端口设置', isRu ? 'Изменение настроек портов' : 'Change port settings'],
+            ['配置生效过程中连接在路由器上的有线设备会短暂断开网络，且以下功能会无法使用：',
+                isRu ? 'При применении настроек проводные устройства могут ненадолго потерять связь с роутером. Следующие функции станут недоступны:'
+                     : 'Applying these settings may briefly disconnect wired devices. The following features will become unavailable:'],
+            ['此路由已生效的VPN服务', isRu ? 'Активные VPN-службы роутера' : 'Active VPN services on this router'],
+            ['QoS智能限速服务', isRu ? 'Интеллектуальное ограничение скорости QoS' : 'Smart QoS speed limiting'],
+            ['WAN/LAN口自适应功能', isRu ? 'Автоматическое определение портов WAN/LAN' : 'Automatic WAN/LAN port detection']
+        ];
+        for (var i = 0; i < rules.length; i++) {
+            if (out.indexOf(rules[i][0]) >= 0)
+                out = out.split(rules[i][0]).join(rules[i][1]);
+        }
+        // These short stock phrases are translated by WHOLE text node and
+        // only on the Dual WAN settings page, not on QoS/VPN/other settings.
+        var exact = {
+            '确认保存吗?': isRu ? 'Сохранить изменения?' : 'Save changes?',
+            '确认保存吗？': isRu ? 'Сохранить изменения?' : 'Save changes?',
+            '设置中': isRu ? 'Применение настроек' : 'Applying settings',
+            '设置中，请稍等...': isRu ? 'Применение настроек. Пожалуйста, подождите…' : 'Applying settings. Please wait…',
+            '设置中，请稍等…': isRu ? 'Применение настроек. Пожалуйста, подождите…' : 'Applying settings. Please wait…',
+            '确认是否关闭双WAN功能': isRu ? 'Отключить Dual WAN?' : 'Disable Dual WAN?',
+            '保存成功': isRu ? 'Настройки успешно сохранены' : 'Settings saved successfully'
+        };
+        var value = out.replace(/^\s+|\s+$/g, '');
+        if (Object.prototype.hasOwnProperty.call(exact, value))
+            out = out.replace(value, exact[value]);
+        return out;
+    }
+    function fixText(node) {
+        var parent = node.parentNode;
+        if (parent && /^(SCRIPT|STYLE|TEXTAREA|OPTION)$/.test(parent.nodeName || '')) return;
+        var original = node.nodeValue || '', changed = original;
+        // Both stock variants occur: "请先" and "请您先". The previous
+        // translation only matched one, leaving QoS/VPN Chinese on some pages.
+        changed = changed.replace(dualConflictCN, dualConflictText);
+        // A dedicated, unambiguous LAN-aggregation hint, shown only as UI text.
+        // Not gated on the Dual WAN ON state: aggregation is available with it OFF.
+        changed = changed.replace(lanPortsCN, lanPortsText);
+        // v84 Mesh translations remain unchanged.
+        changed = changed.replace(/搜索并添加Mesh节点时，\s*请先到Wi-Fi设置页面，\s*开启5G Wi-Fi[。.]?/g, meshText);
+        if (/^\s*去开启\s*$/.test(changed) && inMeshPrompt(node))
+            changed = changed.replace('去开启', meshButton);
+        // Translate only the documented IP conflict warning; links and their
+        // destinations stay in the original DOM elements.
+        if (changed.indexOf(ipConflictLeadCN) >= 0)
+            changed = changed.split(ipConflictLeadCN).join(ipConflictLeadText);
+        if (changed.indexOf(ipConflictLinkCN) >= 0)
+            changed = changed.split(ipConflictLinkCN).join(ipConflictLinkText);
+        // WAN policy empty state and the specific connection-setup dialog.
+        if (changed.indexOf(noWanRulesCN) >= 0)
+            changed = changed.split(noWanRulesCN).join(noWanRulesText);
+        if (changed.indexOf(wanSetupTitleCN) >= 0)
+            changed = changed.split(wanSetupTitleCN).join(wanSetupTitle);
+        changed = changed.replace(wanSetupBodyCN, wanSetupBodyText);
+        if (inWanSetupPrompt(node)) {
+            if (changed.replace(/^\s+|\s+$/g, '') === wanSetupCheckCN)
+                changed = changed.replace(wanSetupCheckCN, wanSetupCheck);
+            if (changed.replace(/^\s+|\s+$/g, '') === wanSetupButtonCN)
+                changed = changed.replace(wanSetupButtonCN, wanSetupButton);
+        }
+        // v87: replace only the complete screenshot-confirmed WAN text.
+        changed = changed.replace(wanNoNetworkCN, wanNoNetworkText);
+        var oldAuto = changed;
+        changed = changed.replace(wanLanAutoCN, wanLanAutoText);
+        if (changed === oldAuto)
+            changed = changed.replace(wanLanAutoSuffixCN, wanLanAutoSuffixText);
+        changed = changed.replace(ipv6InactiveCN, ipv6InactiveText);
+        if (/^\s*未开启\s*$/.test(changed) && inIPv6Status(node))
+            changed = changed.replace('未开启', isRu ? 'отключён' : 'disabled');
+        changed = changed.replace(vpnServerCN, vpnServerText);
+        changed = changed.replace(vpnGamingCN, vpnGamingText);
+        if (isDualWanPage()) changed = translateDualWanText(changed);
+        if (changed !== original) node.nodeValue = changed;
+    }
+    var trigger = /检测到与上级路由器存在IP冲突|修改局域网IP地址网段|前往上网设置配置|为保证正常上网|不再提示|前往上网配置设置|还没有策略加入|请选择|此功能与双WAN功能冲突|搜索并添加Mesh节点时|去开启|中进行WAN口配置|修改端口设置|配置生效过程中|VPN服务|QoS智能限速服务|WAN\/LAN口自适应功能|确认保存吗|设置中|确认是否关闭双WAN功能|保存成功|未检测到网络|自适应功能可以自动判断接入网口|未开启|服务器地址可以是域名或IP地址|开启VPN功能后/;
+    function fixTree(root) {
+        if (!root) return;
+        var value = (root.nodeType === 3 ? root.nodeValue : root.textContent) || '';
+        if (!trigger.test(value)) return;
+        if (root.nodeType === 3) { fixText(root); return; }
+        if (root.nodeType !== 1 && root.nodeType !== 9) return;
+        var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null, false);
+        var node;
+        while ((node = walker.nextNode())) fixText(node);
+    }
+    function start() {
+        if (!document.body) return;
+        fixTree(document.body);
+        var observer = new MutationObserver(function (events) {
+            for (var i = 0; i < events.length; i++) fixTree(events[i].target);
+        });
+        observer.observe(document.body, {subtree: true, childList: true, characterData: true});
+    }
+    if (document.readyState === 'loading')
+        document.addEventListener('DOMContentLoaded', start, false);
+    else start();
+}());
+</script>
+<% end %>

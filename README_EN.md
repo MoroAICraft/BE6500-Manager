@@ -2,7 +2,7 @@
 
 **Xiaomi BE6500 RN02 · MiWiFi 1.0.64 · Windows 10/11 x64**
 
-A portable SSH/root manager with embedded Russian and English localization of the router web UI, including help texts and contextual tips. Source version **0.1.39.80 RC**.
+A portable SSH/root manager with embedded Russian and English localization of the router web UI, including help texts and contextual tips. Source version **0.1.39.87 RC**.
 
 It provides SSH/root access checks, serial-derived or custom root password workflows, root-password recovery, persistent SSH management, read-only NAND/UBI metadata diagnostics, installation and cautious removal of the embedded RU/EN overlay, and detection and limited quarantine of known inactive XMiR Patcher leftovers.
 

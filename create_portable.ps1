@@ -1,4 +1,4 @@
-# BE6500 RN02 1.0.64 - portable Windows builder 0.1.39.80-rc
+# BE6500 RN02 1.0.64 - portable Windows builder 0.1.39.87 RC
 # Build computer: Windows 10/11 x64 and Internet access. No router access here.
 # This version deliberately NEVER starts the python.org Windows installer.
 # It uses a checksum-pinned uv executable and an isolated uv-managed Python.
@@ -55,7 +55,7 @@ if ($env:OS -ne 'Windows_NT' -or -not [Environment]::Is64BitOperatingSystem) {
     throw 'This builder requires 64-bit Windows 10/11.'
 }
 
-Header 'BE6500 RN02 1.0.64 - portable Windows build 0.1.39.80-rc'
+Header 'BE6500 RN02 1.0.64 - portable Windows build 0.1.39.87 RC'
 Write-Host 'No router connection or changes are made during this BUILD.'
 Write-Host 'One-time Internet access is needed only on this BUILD computer.'
 Write-Host 'FULL UI WITH EMBEDDED V11 - portable folder and ZIP, no private project data.'
@@ -202,7 +202,7 @@ $Startup = Join-Path $AppFolder 'START_BE6500.cmd'
     Set-Content -LiteralPath $Startup -Encoding ASCII
 $Notes = Join-Path $AppFolder 'READ_ME_FIRST.txt'
 @(
-    'BE6500 RN02 / MiWiFi 1.0.64 - clean portable release candidate 0.1.39.80',
+    'BE6500 RN02 / MiWiFi 1.0.64 - clean portable release candidate 0.1.39.87 RC',
     '',
     'Run BE6500_RN02_1.0.64_Manager.exe or START_BE6500.cmd.',
     'Keep the entire folder including _internal.',

@@ -2907,8 +2907,12 @@ class ManagerUI(tk.Tk):
         sess, web = self.ssh, self.web
         def examine():
             web.recheck()
-            return inspect_persistent_ssh_state(sess)
-        def inspected(state):
+            state = inspect_persistent_ssh_state(sess)
+            # Read-only key state; the actual install rechecks it again.
+            boot = inspect_ssh_boot(sess) if state == 'free' else None
+            return state, boot
+        def inspected(outcome):
+            state, boot = outcome
             self.ssh_persist_state = state
             self._report_ssh_persistence(state)
             if state == 'ours':
@@ -2924,30 +2928,50 @@ class ManagerUI(tk.Tk):
                 messagebox.showwarning(_t(self, 'Постоянный SSH'),
                     _t(self, 'Состояние постоянного SSH не удалось подтвердить. Установка остановлена.'))
                 return
+            needs_key = boot is not None and boot.current_host_key in ('empty', 'missing')
+            key_notice = (
+                'Штатный RSA-ключ отсутствует или пуст. Manager СОЗДАСТ НОВЫЙ ключ '
+                'через dropbearkey только в собственной закрытой папке /data.\n'
+                'После перезагрузки отпечаток SSH-ключа изменится: его нужно '
+                'проверить, прежде чем доверять новому ключу.\n\n'
+                if needs_key else
+                'Исправный штатный SSH-ключ будет скопирован в собственную закрытую папку.\n\n'
+            )
             if not messagebox.askyesno(
                 _t(self, 'Постоянный SSH — запись в /data и конфигурацию firewall'),
                 _t(self, 'Это действие ИЗМЕНИТ сохраняемые данные роутера.\n\n'
-                'Создаст только /data/be6500_ssh и UCI-раздел firewall.be6500_ssh.\n'
-                'Сохранит текущий SSH host key и копию конфигурации firewall в /data.\n'
-                'Не изменяет системный скрипт Dropbear, NAND-разделы напрямую, NVRAM и загрузочные флаги.\n'
-                'Не перезагружает роутер и не перезапускает firewall.\n\n'
-                'При обрыве SSH установка может остаться неполной; повторять автоматически нельзя.\n'
-                'Временная активация SSH уже проверена как запасной путь после перезагрузки.\n\n'
+                'Создаст /data/be6500_ssh и UCI-раздел firewall.be6500_ssh.\n')
+                + _t(self, key_notice)
+                + _t(self,
+                'Не изменяет штатный файл SSH-ключа, системный скрипт Dropbear, '
+                'NVRAM и пароль root.\n'
+                'Не перезагружает роутер и не останавливает работающий SSH.\n\n'
+                'При обрыве SSH установка может остаться неполной; повторять автоматически нельзя.\n\n'
                 'Подтверждаете установку постоянного SSH?'),
-            ):
+                parent=self):
                 return
             def install():
                 web.recheck()
                 # Rechecking is essential: inspect + user confirmation leaves
                 # a time window. Existing install_persistent_ssh rechecks all
                 # guards and refuses occupied slot before ANY write.
-                install_persistent_ssh(sess)
-                return True
-            def installed(_):
+                return install_persistent_ssh(sess)
+            def installed(key_origin):
                 self.ssh_persist_state = 'ours'
                 self.persist_state.set('Постоянный SSH: механизм установлен; после перезагрузки не проверен')
                 self._log('Механизм постоянного SSH записан и параметры проверены. '
                           'Автозапуск ПОСЛЕ перезагрузки ещё НЕ подтверждён.')
+                if key_origin == 'generated':
+                    self._log('НОВЫЙ SSH-КЛЮЧ СОЗДАН в /data. После перезагрузки отпечаток '
+                              'SSH изменится; проверяйте новый отпечаток перед подтверждением доверия.')
+                    messagebox.showwarning(_t(self, 'Новый SSH-ключ'), _t(self,
+                        'НОВЫЙ SSH-КЛЮЧ СОЗДАН.\n\n'
+                        'После перезагрузки отпечаток SSH-ключа изменится. '
+                        'Не игнорируйте предупреждение о смене ключа: '
+                        'убедитесь, что подключаетесь именно к своему роутеру, '
+                        'и проверьте новый отпечаток.\n'
+                        'Работу постоянного SSH после перезагрузки ещё нужно проверить.'),
+                        parent=self)
                 self._log('Не запускайте установку повторно. Следующий шаг — отдельная проверочная перезагрузка.')
                 self.status.set('Постоянный SSH настроен; ждёт проверки после перезагрузки')
             self._job('Установка постоянного SSH (с подтверждением)…', install, installed)

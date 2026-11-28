@@ -21,7 +21,7 @@ class EmbeddedV11(unittest.TestCase):
     def test_exact_nine_and_f19_script(self):
         p=embedded.load_approved()
         self.assertEqual(set(p.files),set(trial.UPLOAD))
-        self.assertEqual(p.digest, '447fd755a94b4bd6499320881792fadfe94eaef83a4f64cd9689946a8acdad17')
+        self.assertEqual(p.digest, embedded.APPROVED_V87_TEXT_DIGEST)
         self.assertEqual(p.startup.count(b'mount -o bind'),5)
         self.assertTrue(len(p.preflight)>1500)
         for raw in p.files.values():self.assertTrue(raw)

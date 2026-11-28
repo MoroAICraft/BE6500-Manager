@@ -1,4 +1,4 @@
-GITHUB STAGING — version 0.1.39.80 RC.
+GITHUB STAGING — version 0.1.39.87 RC.
 The repository is not yet public or published.
 Before changing repo visibility to Public:
 1. Verify complete absence of device-specific data in all staged contents.
