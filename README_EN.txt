@@ -1,4 +1,4 @@
-BE6500 ROOT & SSH MANAGER — 0.1.39.87 RC
+BE6500 ROOT & SSH MANAGER — 0.1.39.89 RC
 Xiaomi BE6500 RN02 / MiWiFi 1.0.64 · Windows 10/11 x64.
 
 Preserves full F19 SSH/root interface and unchanged root-password logic:
@@ -117,3 +117,16 @@ CHANGES IN 0.1.39.87 RC — DISPLAY TEXT ONLY
 Narrow translations for WAN/LAN hints, IPv6 disabled status, and two VPN help lines.
 All Manager functions, network handlers, and F19 startup are unchanged.
 The builder does not update an existing router installation; a new RU/EN installation is required.
+
+CHANGES IN 0.1.39.88 RC — DROPBEAR RELEASE GUARD RECOGNITION
+Only the read-only, strict recognition of the stock Dropbear release/ssh_en guard is broadened.
+Accepts equivalent POSIX spellings with line-wrapped then, reversed OR operands, or inline return 0.
+Unknown or ambiguous scripts still block persistent SSH installation before any writes.
+No stock Dropbear script, SSH key, NVRAM or firewall setting is changed by this probe.
+The established RU/EN, F19, NAND, XMiR and persistent-SSH write paths are unchanged.
+
+CHANGES IN 0.1.39.89 RC — DROPBEAR XXXXXX VARIANT
+Recognize the owner-observed exact ssh_en != 1 OR channel == "XXXXXX" guard with return 0.
+Keep this case distinct from the ordinary release guard. Unknown variants remain blocked.
+Root verification, boot ownership, firewall and /data guards remain unchanged; no NVRAM edits.
+RU/EN, F19, NAND, XMiR, and all other Manager functions remain unchanged.

@@ -19,11 +19,12 @@ OLD_GJS_SHA = 'b92151dfd6c3a691402128995608f7cc94158f30f31cbcc5679112a70bc78dcc'
 OLD_GJS_SIZE = 67083
 OLD_DIGEST = '447fd755a94b4bd6499320881792fadfe94eaef83a4f64cd9689946a8acdad17'
 
-# Source SHA-256 from 0.1.39.83; no changes to nonlocalization functionality.
+# Other sensitive files are pinned to verified digests. v89 changes only
+# the SSH guard classification and installer acceptance of the known six-X variant.
 PINNED_UNCHANGED = {
     'be6500/gui.py': '89a4620773c5f3a177f6ef3e903b2954fc5df04624ada8ebd3c1ed2e492e1024',
-    'be6500/ssh_persist_action.py': '8e5cfd7c6efee24966533d1391677c8f52936c82aa3cbb23bcf7bb272fc47de3',
-    'be6500/ssh_persistence.py': 'af556f9310b3ce5f4313569a4414d6bf43b45aadc5e196d3d26a8dbe932c3492',
+    'be6500/ssh_persist_action.py': '5219550cd6b477434e6b5702af895615e434ea559dd453cf94933b99cc062e5b',
+    'be6500/ssh_persistence.py': 'abfffa74a2649d49e2a8b1390e920d1a4db0e88886e77d44fab015c4667534a3',
     'be6500/ssh_client.py': '9e8999bbd0d8c6ed8512ffca76aa4d33bea9ca2aaaad259dbaaae93b997c9264',
     'be6500/ssh_key_generation_v83.py': '6d9a78f739f3d9772415edca0813073a16f2adf9bbac760b9cbf63ffeee7ee1d',
     'be6500/flash_health.py': '6fc5f38c05a4e272f6e32b7ab709b731d7a8bdbbc5a0dae6a6ebd278676c26d7',

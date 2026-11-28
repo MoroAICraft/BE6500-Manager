@@ -193,7 +193,9 @@ def install_persistent_ssh(session) -> str:
         'init_script': 'executable',
         'rc_link': 'present',
         'channel': 'release',
-        'release_guard': 'release_return',
+        # Release and the observed six-X guard differ in meaning, but both
+        # have a verified early-return branch when ssh_en != 1. Our separate
+        # firewall include starts Dropbear without changing the stock script.
         'data_mount': 'ubi1_rw',
         'firewall_service': 'linked',
         'target_slot': 'free',
@@ -201,6 +203,10 @@ def install_persistent_ssh(session) -> str:
     if boot.ssh_en not in ('enabled', 'disabled'):
         raise SafetyError('Постоянный SSH: состояние ssh_en не подтверждено '
                           '(ожидалось 0 или 1). Ничего не записано.')
+    if boot.release_guard not in ('release_return', 'masked_return'):
+        raise SafetyError('Постоянный SSH: проверка release_guard не пройдена '
+                          '(получено ' + boot.release_guard + ', требуется подтверждённое '
+                          'условие release или XXXXXX). Ничего не записано.')
     for field, required in expected.items():
         observed = getattr(boot, field)
         if observed != required:

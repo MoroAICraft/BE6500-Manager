@@ -56,33 +56,129 @@ else
  g=not_observed
 fi
 printf 'G|%s\n' "$g"
-# A narrower static check of the stock init script. Detect only an exact
-# ssh_en/release combined condition followed immediately by `return 0`
-# (within the same short shell if-block). No code is executed or transmitted.
-# If syntax differs, conservatively say not confirmed, never guess.
+# Inspect only the visible shell structure of the release boot guard.
+# Accept the previous verified release condition AND an owner-observed exact
+# six-X literal variant: ssh_en != 1 OR channel == "XXXXXX". These have
+# DIFFERENT semantics, so classify them separately. Unknown or mixed guard
+# variants must fail closed. No source lines are sent to the computer.
+# Never execute or change /etc/init.d/dropbear.
 if [ ! -r /etc/init.d/dropbear ]; then
  h=unreadable
 elif ! command -v awk >/dev/null 2>&1; then
  h=unavailable
 else
  if result=$(LC_ALL=C awk '
-  /^[[:space:]]*if[[:space:]]+\[/ {
-    if (index($0, "\"$flg_ssh\" != \"1\"") &&
+  function canonical(line) {
+    sub(/\r$/, "", line)
+    if (line ~ /^[[:space:]]*#/) return ""
+    sub(/[[:space:]]+#.*$/, "", line)
+    # POSIX backslash+newline joins a split shell condition.
+    sub(/\\[[:space:]]*$/, "", line)
+    gsub(/[[:space:]]/, "", line)
+    # Only normalize constant literal quotes; retain variable quotes.
+    gsub(/"1"/, "1", line)
+    gsub(/"release"/, "release", line)
+    gsub(/"XXXXXX"/, "XXXXXX", line)
+    # Also accept single-quoted constant literals, but never unquoted vars.
+    gsub(/\0471\047/, "1", line)
+    gsub(/\047release\047/, "release", line)
+    gsub(/\047XXXXXX\047/, "XXXXXX", line)
+    # Braced variables refer to the same fixed shell identifiers.
+    gsub(/\$\{flg_ssh\}/, "$flg_ssh", line)
+    gsub(/\$\{channel\}/, "$channel", line)
+    return line
+  }
+  function valid_guard(condition, a, b, c, d, e, f) {
+    a="if[\"$flg_ssh\"!=1-o\"$channel\"=release];then"
+    b="if[\"$channel\"=release-o\"$flg_ssh\"!=1];then"
+    c="if[\"$flg_ssh\"!=1]||[\"$channel\"=release];then"
+    d="if[\"$channel\"=release]||[\"$flg_ssh\"!=1];then"
+    e="iftest\"$flg_ssh\"!=1-o\"$channel\"=release;then"
+    f="iftest\"$channel\"=release-o\"$flg_ssh\"!=1;then"
+    # POSIX allows "then" on a new line without the separating semicolon.
+    return (condition==a || condition==b || condition==c || \
+            condition==d || condition==e || condition==f)
+  }
+  function valid_masked_guard(condition, a, b) {
+    # EXACT six-X constant: do not accept arbitrary strings or wildcards.
+    a="if[\"$flg_ssh\"!=1-o\"$channel\"=XXXXXX];then"
+    b="if[\"$channel\"=XXXXXX-o\"$flg_ssh\"!=1];then"
+    return condition==a || condition==b
+  }
+  function valid_condition(condition, c) {
+    if (valid_guard(condition)) return 1
+    # The semicolon is optional when "then" starts on a new physical line.
+    c=condition; sub(/then$/, ";then", c)
+    if (valid_guard(c)) return 1
+    if (valid_masked_guard(condition) || valid_masked_guard(c)) return 2
+    return 0
+  }
+  function mark_verified() {
+    if (variant==1) verified=1
+    else if (variant==2) masked_found=1
+    phase=0
+  }
+  function after_then(tail) {
+    if (tail == "") { phase=2; return }
+    if (tail=="return0" || tail=="return0;") { phase=3; return }
+    if (tail=="return0;fi" || tail=="return0;fi;") { mark_verified(); return }
+    phase=0
+  }
+  {
+    # Preserve the previously released checker: an exact old guard line
+    # followed by return 0 within eight physical lines remains accepted.
+    # Broaden only by additional independently recognised forms below.
+    if ($0 ~ /^[[:space:]]*if[[:space:]]+\[/ &&
+        index($0, "\"$flg_ssh\" != \"1\"") &&
         index($0, "-o \"$channel\" = \"release\"")) {
-      watching=1; first=NR; next
+      legacy=1; legacy_first=NR
+    } else if (legacy && NR<=legacy_first+8) {
+      if ($0 ~ /^[[:space:]]*return[[:space:]]+0([[:space:]]*(;|#|$))/)
+        legacy_found=1
+      if ($0 ~ /^[[:space:]]*fi([[:space:]]|$)/)
+        legacy=0
+    }
+    if (legacy && NR>legacy_first+8) legacy=0
+    s=canonical($0)
+    if (s=="") next
+    if (phase==2) {
+      if (s=="return0" || s=="return0;") phase=3
+      else if (s=="return0;fi" || s=="return0;fi;") mark_verified()
+      else phase=0
+      next
+    }
+    if (phase==3) {
+      if (s=="fi" || s=="fi;") mark_verified()
+      else phase=0
+      next
+    }
+    if (phase==0) {
+      if (s !~ /^if\[/ && s !~ /^iftest/) next
+      phase=1; accumulated=""; pieces=0
+    }
+    if (phase==1) {
+      pieces++
+      if (pieces>5 || length(accumulated)+length(s)>512) { phase=0; next }
+      accumulated=accumulated s
+      n=index(accumulated,"then")
+      if (n>0) {
+        guard=substr(accumulated,1,n+3)
+        suffix=substr(accumulated,n+4)
+        variant=valid_condition(guard)
+        if (variant) after_then(suffix)
+        else phase=0
+      }
     }
   }
-  watching && NR <= first+8 {
-    if ($0 ~ /^[[:space:]]*return[[:space:]]+0([[:space:]]*(;|#|$))/)
-      found=1
-    if ($0 ~ /^[[:space:]]*fi([[:space:]]|$)/)
-      watching=0
+  END {
+    if ((verified || legacy_found) && masked_found) print "not_confirmed"
+    else if (verified || legacy_found) print "release_return"
+    else if (masked_found) print "masked_return"
+    else print "not_confirmed"
   }
-  watching && NR > first+8 { watching=0 }
-  END { if (found) print "release_return"; else print "not_confirmed" }
  ' /etc/init.d/dropbear 2>/dev/null); then
   case "$result" in
-   release_return|not_confirmed) h=$result;;
+   release_return|masked_return|not_confirmed) h=$result;;
    *) h=unavailable;;
   esac
  else
@@ -175,6 +271,7 @@ class SSHBootReport:
              'not_observed': 'совместные маркеры не найдены',
              'unreadable': 'скрипт недоступен для чтения'}[self.guard_markers]
         h = {'release_return': 'подтверждена ветка досрочного выхода при release',
+             'masked_return': 'подтверждён изменённый вариант с XXXXXX (не заводской release)',
              'not_confirmed': 'точная ветка не подтверждена',
              'unreadable': 'скрипт недоступен',
              'unavailable': 'проверка недоступна'}[self.release_guard]
@@ -200,7 +297,7 @@ class SSHBootReport:
             ' штатная ссылка /etc/rc.d/S*dropbear: ' + r,
             ' канал прошивки CHANNEL: ' + c,
             ' проверка маркеров в /etc/init.d/dropbear: ' + g,
-            ' точная проверка блокировки release: ' + h,
+            ' проверка условия штатного запуска Dropbear: ' + h,
             '',
             'Готовность минимального механизма сохранения SSH (только метаданные):',
             ' /data: ' + p,
@@ -208,10 +305,13 @@ class SSHBootReport:
             ' отдельное место для механизма: ' + b,
             ' текущий ключ Dropbear: ' + k,
             '',
-            ('Скрипт содержит условие, которое при release может прерывать штатный '
-             'запуск Dropbear. Это объясняет наблюдение, но не доказывает, '
-             'что именно эта ветка выполнялась при загрузке.'
-             if self.ssh_en == 'enabled' and self.channel == 'release' and self.release_guard == 'release_return'
+            ('Обнаружен известный вариант с литералом XXXXXX. При ssh_en=0 '
+             'штатный запуск Dropbear прерывается; это не подтверждает наличие '
+             'постоянного SSH.'
+             if self.release_guard == 'masked_return'
+             else 'Скрипт содержит условие, которое при release может прерывать штатный '
+             'запуск Dropbear. Это не доказывает работу SSH после перезагрузки.'
+             if self.channel == 'release' and self.release_guard == 'release_return'
              else 'Причина отсутствия SSH при загрузке пока не установлена.'),
             'Это проверка готовности, а не доказательство выполнения firewall include при загрузке.',
             'Только признаки текущего состояния, не доказательство причины.',
@@ -237,7 +337,7 @@ def parse_ssh_boot(raw: str) -> SSHBootReport:
         raise SafetyError('Неверное состояние канала прошивки.')
     if g not in ('markers','not_observed','unreadable'):
         raise SafetyError('Неверное состояние проверки скрипта Dropbear.')
-    if h not in ('release_return','not_confirmed','unreadable','unavailable'):
+    if h not in ('release_return','masked_return','not_confirmed','unreadable','unavailable'):
         raise SafetyError('Неверное состояние проверки условия запуска.')
     if p not in ('ubi1_rw', 'other', 'missing', 'unavailable'):
         raise SafetyError('Неверная информация о временном/постоянном хранилище.')
