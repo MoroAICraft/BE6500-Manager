@@ -28,6 +28,15 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Restore pinned locale source line endings on Windows
+        shell: pwsh
+        run: |
+          $path = 'resources/dynamic_messages_v85.txt'
+          $utf8 = New-Object System.Text.UTF8Encoding($false)
+          $source = [IO.File]::ReadAllText($path, $utf8)
+          $source = $source.Replace([string][char]13 + [char]10, [string][char]10)
+          [IO.File]::WriteAllText($path, $source, $utf8)
+
       - name: Verify source version
         shell: pwsh
         run: |
