@@ -1,0 +1,78 @@
+name: Publish BE6500 v0.1.39.89 RC
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/publish-v013989-rc.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: github.repository == 'MoroAICraft/BE6500-Manager'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout trusted branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Verify source version
+        shell: pwsh
+        run: |
+          $s = Get-Content -LiteralPath 'be6500/__init__.py' -Raw
+          if ($s -notmatch '0\.1\.39\.89-rc') { throw 'Unexpected source version' }
+
+      - name: Build Windows portable and run tests
+        shell: powershell
+        run: |
+          & .\create_portable.ps1
+          if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { throw 'Windows build failed' }
+
+      - name: Verify ZIP contents and SHA256
+        shell: pwsh
+        run: |
+          $name = 'BE6500_RN02_1.0.64_Manager_FULL_PORTABLE_WIN64.zip'
+          $zipPath = Join-Path (Get-Location) ('release/' + $name)
+          $shaPath = Join-Path (Get-Location) 'release/SHA256SUMS.txt'
+          if (!(Test-Path -LiteralPath $zipPath -PathType Leaf)) { throw 'ZIP was not built' }
+          if (!(Test-Path -LiteralPath $shaPath -PathType Leaf)) { throw 'Checksums missing' }
+          if ((Get-Item $zipPath).Length -lt 1000000) { throw 'ZIP unexpectedly small' }
+          $digest = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash
+          if ((Get-Content -LiteralPath $shaPath -Raw).Trim() -ne ($digest + '  ' + $name)) {
+            throw 'SHA-256 mismatch'
+          }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [IO.Compression.ZipFile]::OpenRead($zipPath)
+          try {
+            $entries = @($archive.Entries | ForEach-Object { $_.FullName })
+            if ($entries -notcontains 'BE6500_RN02_1.0.64_Manager/BE6500_RN02_1.0.64_Manager.exe') { throw 'Missing executable' }
+            if ($entries -notcontains 'BE6500_RN02_1.0.64_Manager/READ_ME_FIRST.txt') { throw 'Missing user guide' }
+          } finally { $archive.Dispose() }
+
+      - name: Publish GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: MoroAICraft/BE6500-Manager
+        run: |
+          $notes = @(
+            'Windows 10/11 x64 portable version of BE6500 Root & SSH Manager 0.1.39.89 RC.',
+            '',
+            'For Xiaomi BE6500 RN02 with MiWiFi 1.0.64 only.',
+            'Download the ZIP below, extract the full folder, and run BE6500_RN02_1.0.64_Manager.exe or START_BE6500.cmd.',
+            'Keep the included _internal folder. No system Python installation is needed.',
+            '',
+            'Features: SSH/root, persistent SSH including release/XXXXXX Dropbear condition recognition, read-only NAND/UBI status, RU/EN web localization, and cautious XMiR cleanup.',
+            '',
+            'PRE-RELEASE: Not yet validated on every real hardware or firmware variation. Ensure recovery access before making router changes.',
+            'The ZIP was freshly built from the tagged source by GitHub Actions and passed the project test and packaged EXE self-test.',
+            'Check ZIP integrity against SHA256SUMS.txt.'
+          )
+          $notes | Set-Content -LiteralPath 'release-notes.md' -Encoding utf8
+          gh release create v0.1.39.89-rc 'release/BE6500_RN02_1.0.64_Manager_FULL_PORTABLE_WIN64.zip' 'release/SHA256SUMS.txt' --title 'BE6500 Root & SSH Manager 0.1.39.89 RC' --notes-file 'release-notes.md' --prerelease --latest=false --target $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub release failed' }
