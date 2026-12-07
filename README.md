@@ -2,10 +2,12 @@
 
 **Xiaomi BE6500 RN02 · MiWiFi 1.0.64 · Windows 10/11 x64**
 
-**[Скачать готовую Windows Portable-сборку 0.1.39.89 RC (ZIP)](https://github.com/MoroAICraft/BE6500-Manager/releases/download/v0.1.39.89-rc/BE6500_RN02_1.0.64_Manager_FULL_PORTABLE_WIN64.zip)**  
-[Страница релиза и контрольная сумма SHA-256](https://github.com/MoroAICraft/BE6500-Manager/releases/tag/v0.1.39.89-rc)
+**[Скачать 0.1.39.90 Diagnostic RC — готовая Windows Portable-сборка (ZIP)](https://github.com/MoroAICraft/BE6500-Manager/releases/download/v0.1.39.90-diagnostic-rc/BE6500_RN02_1.0.64_Manager_FULL_PORTABLE_WIN64.zip)**  
+[Страница диагностического релиза и SHA-256](https://github.com/MoroAICraft/BE6500-Manager/releases/tag/v0.1.39.90-diagnostic-rc) · [Инструкция для тестировщиков](docs/DIAGNOSTIC_V90.md)
 
-Портативный менеджер SSH/root и русско-английской локализации веб-интерфейса роутера. Версия исходников: **0.1.39.89 RC**.
+**Диагностическая ветка:** добавлено различение HTTP-кодов, кодов веб-ответа и запроса к локальному серверу при временной активации SSH. Автоматический повтор запрещён; постоянный SSH, F19 RU/EN и NAND/UBI не изменены. 206 исходных и новых тестов пройдено на Linux; Windows Portable собран с проверкой EXE и SHA-256. Базовый релиз [0.1.39.89 RC](https://github.com/MoroAICraft/BE6500-Manager/releases/tag/v0.1.39.89-rc) сохранён без изменений.
+
+Портативный менеджер SSH/root и русско-английской локализации веб-интерфейса роутера. Версия исходников этой ветки: **0.1.39.90 Diagnostic RC**.
 
 **Изменение 0.1.39.89 RC:** распознавание защитного условия запуска Dropbear теперь поддерживает подтверждённые варианты `release` и `XXXXXX`. Условие проверяется целиком; неизвестные схемы по-прежнему блокируют установку постоянного SSH. 191 автоматический тест пройден; работа на проблемном роутере подтверждена.
 
