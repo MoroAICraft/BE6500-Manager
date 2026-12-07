@@ -1,0 +1,140 @@
+name: Build and verify BE6500 v0.1.39.90 Diagnostic RC
+
+on:
+  push:
+    branches:
+      - diagnostic-v0.1.39.90
+    paths:
+      - '.github/workflows/diagnostic-v90.yml'
+      - 'be6500/**'
+      - 'tests/**'
+      - 'resources/**'
+      - 'create_portable.ps1'
+      - 'README_RU.txt'
+      - 'README_EN.txt'
+      - 'docs/DIAGNOSTIC_V90.md'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  source-tests-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout diagnostic sources
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Prepare CPython 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Linux GUI test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-tk busybox
+          python -m pip install -r requirements.txt
+
+      - name: Verify the diagnostic version
+        run: |
+          python - <<'PY'
+          from be6500 import __version__
+          assert __version__ == '0.1.39.90-diagnostic-rc', __version__
+          PY
+
+      - name: Full test suite including POSIX awk fixtures
+        env:
+          PYTHONUTF8: '1'
+          PYTHONIOENCODING: 'utf-8'
+        run: python -m unittest discover -s tests -v
+
+  build-windows:
+    needs: source-tests-linux
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: '1'
+      PYTHONIOENCODING: 'utf-8'
+    steps:
+      - name: Checkout diagnostic branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Restore pinned LF bytes in translation fixture
+        shell: pwsh
+        run: |
+          $path = 'resources/dynamic_messages_v85.txt'
+          $utf8 = New-Object System.Text.UTF8Encoding($false)
+          $source = [IO.File]::ReadAllText($path, $utf8)
+          $source = $source.Replace([string][char]13 + [char]10, [string][char]10)
+          [IO.File]::WriteAllText($path, $source, $utf8)
+
+      - name: Check exact diagnostic version
+        shell: pwsh
+        run: |
+          $value = Get-Content -LiteralPath 'be6500/__init__.py' -Raw
+          if ($value -notmatch '0\.1\.39\.90-diagnostic-rc') {
+            throw 'Wrong version for diagnostic release'
+          }
+
+      - name: Build Windows portable and run bundled self-test
+        shell: powershell
+        run: |
+          & .\create_portable.ps1
+          if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { throw 'Windows portable builder failed' }
+
+      - name: Validate full ZIP and SHA-256
+        shell: pwsh
+        run: |
+          $name = 'BE6500_RN02_1.0.64_Manager_FULL_PORTABLE_WIN64.zip'
+          $path = Join-Path (Get-Location) ('release/' + $name)
+          $checksum = Join-Path (Get-Location) 'release/SHA256SUMS.txt'
+          if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw 'Missing executable ZIP' }
+          if (!(Test-Path -LiteralPath $checksum -PathType Leaf)) { throw 'Missing SHA manifest' }
+          if ((Get-Item $path).Length -lt 1000000) { throw 'Suspiciously short ZIP' }
+          $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+          if ((Get-Content -LiteralPath $checksum -Raw).Trim() -ne ($hash + '  ' + $name)) { throw 'Invalid ZIP checksum' }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [IO.Compression.ZipFile]::OpenRead($path)
+          try {
+            $entries = @($archive.Entries | ForEach-Object { $_.FullName })
+            foreach ($required in @(
+              'BE6500_RN02_1.0.64_Manager/BE6500_RN02_1.0.64_Manager.exe',
+              'BE6500_RN02_1.0.64_Manager/READ_ME_FIRST.txt',
+              'BE6500_RN02_1.0.64_Manager/README_RU.txt',
+              'BE6500_RN02_1.0.64_Manager/README_EN.txt'
+            )) {
+              if ($entries -notcontains $required) { throw "Missing $required in release ZIP" }
+            }
+          } finally { $archive.Dispose() }
+
+      - name: Publish separate diagnostic pre-release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: MoroAICraft/BE6500-Manager
+        run: |
+          $notes = @(
+            '# BE6500 Manager 0.1.39.90 Diagnostic RC',
+            '',
+            '**Тестовая версия для Xiaomi BE6500 RN02 / MiWiFi 1.0.64, Windows 10/11 x64.**',
+            '',
+            'Скачайте ZIP ниже, распакуйте всю папку и запустите BE6500_RN02_1.0.64_Manager.exe. Установка Python не требуется.',
+            '',
+            'Изменено только распознавание HTTP-кодов, безопасных кодов ответа приложения и факта обратного подключения при временной активации SSH.',
+            'Не добавлены новые обходы защиты, автоповторы или изменения SSH persistence, NAND/UBI, F19 RU/EN и XMiR cleanup.',
+            '',
+            'Это предварительная диагностическая сборка: точная причина отказов ещё исследуется. Не выполняйте повторные попытки SSH после неясного результата.',
+            'Для отчёта присылайте только очищенный журнал, без паролей, SN, MAC, stok и сырых ответов роутера.',
+            '',
+            'Обычная версия 0.1.39.89 RC остаётся отдельным выпуском и не изменена.',
+            'Включён SHA256SUMS.txt для проверки архива.'
+          )
+          $notes | Set-Content -LiteralPath 'release-notes.md' -Encoding utf8
+          gh release create v0.1.39.90-diagnostic-rc 'release/BE6500_RN02_1.0.64_Manager_FULL_PORTABLE_WIN64.zip' 'release/SHA256SUMS.txt' --title 'BE6500 Manager 0.1.39.90 Diagnostic RC' --notes-file release-notes.md --prerelease --latest=false --target $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Diagnostic release publication failed' }
