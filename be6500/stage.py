@@ -6,7 +6,7 @@ import socket
 import threading
 import time
 from .core import SafetyError, local_ip_for, validate_target
-from .router import AmbiguousActivationError
+from .router import AmbiguousActivationError, ActivationReply
 
 STDIN_GLOB = '/[!0-9][!0-9][!0-9][!0-9]/[!0-9][!0-9][!0-9][!0-9]/??/0'
 
@@ -42,6 +42,7 @@ class StageServer:
         self.bind = local_ip_for(target_ip)
         self.path = '/S' + secrets.token_hex(16).upper()
         self.downloaded = threading.Event()
+        self.requested = threading.Event()  # expected one-shot GET observed from this router
         self._claim_lock = threading.Lock()
         self._claimed = False
         owner = self
@@ -51,6 +52,7 @@ class StageServer:
                 if self.client_address[0] != owner.target or self.path != owner.path:
                     self.send_error(404)
                     return
+                owner.requested.set()
                 with owner._claim_lock:
                     if owner._claimed:
                         self.send_error(410)
@@ -105,12 +107,37 @@ def activate(web, on_progress, cancel: threading.Event) -> bool:
     with StageServer(web.ip) as stage:
         if cancel.is_set():
             raise SafetyError('Отменено до отправки запроса активации.')
+        kind = 'unclassified'
+        http_status = None
+        device_code = None
         try:
-            web.activate_request(stage.payload)
+            reply = web.activate_request(stage.payload)
         except AmbiguousActivationError:
-            # Only transport uncertainty *during* the activation request merits
-            # a brief observation: a rejected preflight must stop immediately.
-            on_progress('Ответ запроса неопределённый; проверяем фактическое состояние.')
+            # The POST might have been processed. Observe only; never retry.
+            kind = 'transport_uncertain'
+            on_progress('Запрос SSH: транспортный сбой; HTTP-код не получен. Проверяем состояние без повтора.')
+        else:
+            if isinstance(reply, ActivationReply):
+                kind = reply.kind
+                http_status = reply.http_status
+                device_code = reply.device_code
+            # Do not log raw response, URL, local stage path or the admin token.
+            if kind == 'http_refused':
+                if http_status is not None:
+                    on_progress(f'Запрос SSH: HTTP {http_status}. Это не доказывает отсутствие побочных эффектов.')
+                else:
+                    on_progress('Запрос SSH: HTTP-отказ; код не подтверждён.')
+            elif kind == 'device_refused':
+                if device_code is not None:
+                    on_progress(f'Запрос SSH: веб-приложение сообщило код {device_code}.')
+                else:
+                    on_progress('Запрос SSH: веб-приложение сообщило отказ.')
+            elif kind == 'reported_ok':
+                on_progress('Запрос SSH: веб-приложение сообщило код 0; SSH ещё не подтверждён.')
+            else:
+                on_progress('Запрос SSH: HTTP-ответ не распознан; содержимое не сохраняется.')
+        # Even an HTTP/application refusal is not proof of no side effects:
+        # check the port READ-ONLY, preserving the original 35-second window.
         deadline = time.monotonic() + 35
         while time.monotonic() < deadline:
             if cancel.is_set():
@@ -119,9 +146,26 @@ def activate(web, on_progress, cancel: threading.Event) -> bool:
                 on_progress('SSH-порт 22 открылся. Требуется подтвердить вход root.')
                 return True
             time.sleep(0.7)
-        if stage.downloaded.is_set():
-            raise SafetyError('Роутер получил служебный файл, но SSH не запустился. Автоповтор запрещён.')
-        raise SafetyError('Обратного подключения и работающего SSH нет. Проверьте брандмауэр и сеть.')
+        requested = stage.requested.is_set()
+        downloaded = stage.downloaded.is_set()
+        if downloaded:
+            on_progress('Обратное подключение: одноразовый файл передан со стороны локального сервера.')
+            raise SafetyError('Служебный файл был передан, но SSH не открылся. Автоповтор запрещён.')
+        if requested:
+            on_progress('Обратное подключение: запрос с адреса роутера был, передача не завершена.')
+        else:
+            on_progress('Обратное подключение: запрос к одноразовому файлу не зафиксирован.')
+        if kind == 'http_refused':
+            detail = f'HTTP {http_status}' if http_status is not None else 'HTTP-отказ'
+            raise SafetyError(f'Веб-обработчик вернул {detail}; SSH закрыт. Автоповтор запрещён.')
+        if kind == 'device_refused':
+            detail = f'код {device_code}' if device_code is not None else 'отказ'
+            raise SafetyError(f'Веб-приложение вернуло {detail}; SSH закрыт. Автоповтор запрещён.')
+        if kind == 'transport_uncertain':
+            raise SafetyError('Запрос SSH завершился транспортным сбоем, порт 22 закрыт. '
+                              'Отказ прошивки и сетевая блокировка не различены. Не повторяйте автоматически.')
+        raise SafetyError('SSH не открылся. Отказ обработчика и ограничения сети не исключены; '
+                          'данных для точной причины недостаточно. Автоповтор запрещён.')
 
 
 def probe_ssh_banner(ip: str, timeout: float = 3.0) -> str | None:
