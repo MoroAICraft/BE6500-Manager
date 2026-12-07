@@ -1,4 +1,5 @@
-BE6500 ROOT & SSH MANAGER — 0.1.39.89 RC
+BE6500 ROOT & SSH MANAGER — 0.1.39.90 DIAGNOSTIC RC
+Diagnostic build: safe HTTP/application result codes and one-shot callback evidence during temporary SSH activation. No new exploit method and no automatic retry.
 Xiaomi BE6500 RN02 / MiWiFi 1.0.64 · Windows 10/11 x64.
 
 Preserves full F19 SSH/root interface and unchanged root-password logic:
