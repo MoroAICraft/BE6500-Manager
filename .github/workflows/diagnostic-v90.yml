@@ -50,7 +50,9 @@ jobs:
         env:
           PYTHONUTF8: '1'
           PYTHONIOENCODING: 'utf-8'
-        run: python -m unittest discover -s tests -v
+        # Legacy shell fixtures assert uid=0 for root-owned *temporary* crontabs.
+        # Runner is a disposable GitHub VM; no real router or host /data is used.
+        run: sudo -E "$(command -v python)" -m unittest discover -s tests -v
 
   build-windows:
     needs: source-tests-linux
